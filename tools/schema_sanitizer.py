@@ -328,12 +328,13 @@ def _sanitize_node(node: Any, path: str) -> Any:
     if out.get("type") == "object" and isinstance(out.get("required"), list):
         props = out.get("properties") or {}
         valid = [r for r in out["required"] if isinstance(r, str) and r in props]
-        if not valid:
-            # Keep an empty array rather than removing the key — some strict
-            # OpenAI-compatible backends default a missing ``required`` to
-            # ``null`` which then fails JSON-Schema validation (``null`` is
-            # not of type ``array``).  See #59386.
-            out["required"] = []
+        if not valid and out["required"]:
+            # A non-empty list whose names all dangle is malformed, so retain
+            # the sanitizer's defensive behavior and drop it. An explicitly
+            # empty list is intentional, however: strict OpenAI-compatible
+            # proxies may materialize a missing key as null and reject the
+            # request ("null is not of type 'array'", #59386).
+            out.pop("required", None)
         elif len(valid) != len(out["required"]):
             out["required"] = valid
 

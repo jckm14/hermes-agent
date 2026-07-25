@@ -120,16 +120,60 @@ def test_required_pruned_to_existing_properties():
     assert out[0]["function"]["parameters"]["required"] == ["name"]
 
 
-def test_required_all_missing_kept_as_empty_array():
-    """When all required names are missing, keep required: [] instead of
-    removing the key — strict backends default missing required to null."""
+def test_required_all_missing_is_dropped():
     tools = [_tool("t", {
         "type": "object",
         "properties": {},
         "required": ["x", "y"],
     })]
     out = sanitize_tool_schemas(tools)
-    assert out[0]["function"]["parameters"].get("required") == []
+    assert "required" not in out[0]["function"]["parameters"]
+
+
+def test_explicit_empty_required_is_preserved():
+    # Regression for #59386: a *missing* ``required`` key is materialized as
+    # ``null`` by strict OpenAI-compatible proxies during schema validation,
+    # causing a non-retryable HTTP 400 ("null is not of type 'array'").
+    tools = [_tool("t", {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    })]
+    out = sanitize_tool_schemas(tools)
+    assert out[0]["function"]["parameters"]["required"] == []
+
+
+def test_no_required_key_is_not_injected():
+    # Schemas that genuinely never declared ``required`` should stay clean.
+    tools = [_tool("t", {
+        "type": "object",
+        "properties": {"a": {"type": "string"}},
+    })]
+    out = sanitize_tool_schemas(tools)
+    assert "required" not in out[0]["function"]["parameters"]
+
+
+def test_delegate_task_final_schema_preserves_explicit_empty_required():
+    """The final model-facing schema must survive strict proxy validation."""
+    import tools.delegate_tool  # noqa: F401 - register the delegation tool
+    from model_tools import _clear_tool_defs_cache, get_tool_definitions
+
+    _clear_tool_defs_cache()
+    definitions = get_tool_definitions(
+        enabled_toolsets=["delegation"],
+        quiet_mode=True,
+    )
+    delegate = next(
+        tool
+        for tool in definitions
+        if tool.get("function", {}).get("name") == "delegate_task"
+    )
+
+    # Regression for #59386: strict OpenAI-compatible proxies materialize a
+    # missing ``required`` key as null and reject the entire request because
+    # JSON Schema requires an array. The source schema explicitly declares
+    # ``required: []``; the final sanitizer must not erase that declaration.
+    assert delegate["function"]["parameters"]["required"] == []
 
 
 def test_well_formed_schema_unchanged():

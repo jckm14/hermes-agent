@@ -394,9 +394,7 @@ class TestSchemaConversion:
 
         assert schema["required"] == ["a"]
 
-    def test_required_set_to_empty_when_all_names_dangle(self):
-        """When all required names are missing, keep required: [] instead of
-        removing the key — strict backends default missing required to null."""
+    def test_required_removed_when_all_names_dangle(self):
         from tools.mcp_tool import _normalize_mcp_input_schema
 
         schema = _normalize_mcp_input_schema({
@@ -405,7 +403,7 @@ class TestSchemaConversion:
             "required": ["ghost"],
         })
 
-        assert schema.get("required") == []
+        assert "required" not in schema
 
     def test_required_pruning_applies_recursively_inside_nested_objects(self):
         """Nested object schemas also get required pruning."""
